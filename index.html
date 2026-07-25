@@ -1,0 +1,641 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Inside Java HashMap — A Cinematic Deep Dive</title>
+  <meta name="description" content="An interactive cinematic exploration of how Java's HashMap achieves near-O(1) lookups. Dive into bucket arrays, hashing, collisions, treeification, and more." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;600&family=Inter:wght@300;400;600&family=Orbitron:wght@400;600;700;900&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+
+  <!-- ============ PARTICLE CANVAS ============ -->
+  <canvas id="particle-canvas"></canvas>
+
+  <!-- ============ PROGRESS BAR ============ -->
+  <div id="progress-bar"></div>
+
+  <!-- ============ NAVIGATION DOTS ============ -->
+  <nav class="nav-dots" id="nav-dots">
+    <div class="nav-dot active" data-section="0" data-label="Hook"></div>
+    <div class="nav-dot" data-section="1" data-label="Buckets"></div>
+    <div class="nav-dot" data-section="2" data-label="hashCode()"></div>
+    <div class="nav-dot" data-section="3" data-label="Index"></div>
+    <div class="nav-dot" data-section="4" data-label="put()"></div>
+    <div class="nav-dot" data-section="5" data-label="get()"></div>
+    <div class="nav-dot" data-section="6" data-label="Collisions"></div>
+    <div class="nav-dot" data-section="7" data-label="Treeify"></div>
+    <div class="nav-dot" data-section="8" data-label="Resize"></div>
+    <div class="nav-dot" data-section="9" data-label="Edge Cases"></div>
+    <div class="nav-dot" data-section="10" data-label="Practices"></div>
+    <div class="nav-dot" data-section="11" data-label="Recap"></div>
+  </nav>
+
+  <!-- ============ CONTROLS ============ -->
+  <div class="controls">
+    <button class="ctrl-btn" id="btn-autoplay" title="Auto-advance sections">▶ Auto-Play</button>
+    <button class="ctrl-btn" id="btn-audio" title="Toggle ambient audio">🔇 Audio</button>
+  </div>
+
+  <!-- ================================================================
+       SECTION 1 — HOOK
+       ================================================================ -->
+  <section class="section active" id="section-hook">
+    <div class="hook-question">
+      How does <span class="glitch neon-cyan" data-text="HashMap">HashMap</span><br />
+      achieve near&nbsp;
+      <span class="neon-magenta">O(1)</span>&nbsp;lookups?
+    </div>
+    <div class="hook-bignum">O(1)</div>
+    <p class="hook-sub">Let's descend into memory and find out.</p>
+
+    <div class="scroll-hint">
+      <span>Scroll to begin</span>
+      <div class="scroll-arrow"></div>
+    </div>
+  </section>
+
+  <!-- ================================================================
+       SECTION 2 — BUCKET ARRAY
+       ================================================================ -->
+  <section class="section" id="section-buckets">
+    <span class="section-tag">Memory Layout</span>
+    <h1 class="section-title">The <span class="neon-cyan">Bucket Array</span></h1>
+    <p class="section-subtitle">
+      At its core, a HashMap is an array of buckets — called <code class="neon-amber">table[]</code>.
+      Default capacity is <strong class="neon-cyan">16</strong>, and each slot can hold a chain of entries.
+    </p>
+
+    <div class="bucket-scene">
+      <div class="bucket-row">
+        <div class="bucket has-data"><div class="data-packet"></div><span class="bucket-idx">[0]</span><div class="bucket-glow"></div></div>
+        <div class="bucket"><span class="bucket-idx">[1]</span><div class="bucket-glow"></div></div>
+        <div class="bucket has-data"><div class="data-packet float-delay-1"></div><span class="bucket-idx">[2]</span><div class="bucket-glow"></div></div>
+        <div class="bucket"><span class="bucket-idx">[3]</span><div class="bucket-glow"></div></div>
+        <div class="bucket"><span class="bucket-idx">[4]</span><div class="bucket-glow"></div></div>
+        <div class="bucket has-data"><div class="data-packet float-delay-2"></div><span class="bucket-idx">[5]</span><div class="bucket-glow"></div></div>
+        <div class="bucket"><span class="bucket-idx">[6]</span><div class="bucket-glow"></div></div>
+        <div class="bucket has-data"><div class="data-packet float-delay-3"></div><span class="bucket-idx">[7]</span><div class="bucket-glow"></div></div>
+        <div class="bucket"><span class="bucket-idx">[8]</span><div class="bucket-glow"></div></div>
+        <div class="bucket"><span class="bucket-idx">[9]</span><div class="bucket-glow"></div></div>
+        <div class="bucket has-data"><div class="data-packet float-delay-1"></div><span class="bucket-idx">[10]</span><div class="bucket-glow"></div></div>
+        <div class="bucket"><span class="bucket-idx">[11]</span><div class="bucket-glow"></div></div>
+        <div class="bucket"><span class="bucket-idx">[12]</span><div class="bucket-glow"></div></div>
+        <div class="bucket has-data"><div class="data-packet float-delay-2"></div><span class="bucket-idx">[13]</span><div class="bucket-glow"></div></div>
+        <div class="bucket"><span class="bucket-idx">[14]</span><div class="bucket-glow"></div></div>
+        <div class="bucket"><span class="bucket-idx">[15]</span><div class="bucket-glow"></div></div>
+      </div>
+    </div>
+
+    <p class="narration">
+      Think of it as a corridor of glowing chambers. Each chamber awaits a key-value pair —
+      or sometimes, a chain of them.
+    </p>
+  </section>
+
+  <!-- ================================================================
+       SECTION 3 — HASHCODE & HASH SPREADING
+       ================================================================ -->
+  <section class="section" id="section-hashcode">
+    <span class="section-tag">Hashing Engine</span>
+    <h1 class="section-title"><span class="neon-magenta">hashCode()</span> &amp; Hash Spreading</h1>
+    <p class="section-subtitle">
+      Java calls the key's <code class="neon-amber">hashCode()</code>, then applies a secondary
+      hash that XOR-spreads the upper bits into the lower bits to reduce clustering.
+    </p>
+
+    <!-- Flow visualization -->
+    <div class="visual-area">
+      <div class="hash-flow">
+        <div class="hash-step">
+          <span style="font-size:0.65rem;color:var(--text-secondary);">KEY</span>
+          <div class="hash-box input">"Java"</div>
+        </div>
+        <span class="hash-arrow">→</span>
+        <div class="hash-step">
+          <span style="font-size:0.65rem;color:var(--text-secondary);">hashCode()</span>
+          <div class="hash-box process">2301506</div>
+        </div>
+        <span class="hash-arrow">→</span>
+        <div class="hash-step">
+          <span style="font-size:0.65rem;color:var(--text-secondary);">h ^ (h &gt;&gt;&gt; 16)</span>
+          <div class="hash-box process">2301541</div>
+        </div>
+        <span class="hash-arrow">→</span>
+        <div class="hash-step">
+          <span style="font-size:0.65rem;color:var(--text-secondary);">SPREAD HASH</span>
+          <div class="hash-box output">2301541</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="code-block reveal reveal-d5" style="max-width:520px;margin-top:1.5rem;">
+      <div class="code-line"><span class="cm">// HashMap.hash() — Java 8+</span></div>
+      <div class="code-line"><span class="kw">static final int</span> <span class="fn">hash</span>(<span class="tp">Object</span> key) {</div>
+      <div class="code-line">    <span class="tp">int</span> h;</div>
+      <div class="code-line">    <span class="kw">return</span> (key == <span class="kw">null</span>) ? <span class="nm">0</span></div>
+      <div class="code-line">        : (h = key.<span class="fn">hashCode</span>()) ^ (h <span class="op">&gt;&gt;&gt;</span> <span class="nm">16</span>);</div>
+      <div class="code-line">}</div>
+    </div>
+
+    <p class="narration">
+      XOR-ing the top 16 bits with the bottom 16 ensures that even keys with similar low-order bits
+      spread across different buckets.
+    </p>
+  </section>
+
+  <!-- ================================================================
+       SECTION 4 — INDEX CALCULATION
+       ================================================================ -->
+  <section class="section" id="section-index">
+    <span class="section-tag">Bucket Selection</span>
+    <h1 class="section-title">Index = <span class="neon-green">(n − 1) &amp; hash</span></h1>
+    <p class="section-subtitle">
+      Instead of the expensive modulo operator, HashMap uses a bitwise AND with
+      <code class="neon-cyan">(capacity − 1)</code>. This works because the capacity is always a power of two.
+    </p>
+
+    <div class="visual-area">
+      <div class="index-calc">
+        <div class="calc-row">
+          <span class="calc-label neon-cyan">hash</span>
+          <div class="bit-display">
+            <span class="bit off">0</span><span class="bit off">0</span><span class="bit on">1</span><span class="bit off">0</span>
+            <span class="bit off">0</span><span class="bit on">1</span><span class="bit on">1</span><span class="bit off">0</span>
+          </div>
+        </div>
+        <div class="calc-row">
+          <span class="calc-label neon-amber">n − 1</span>
+          <div class="bit-display">
+            <span class="bit off">0</span><span class="bit off">0</span><span class="bit off">0</span><span class="bit off">0</span>
+            <span class="bit highlight">1</span><span class="bit highlight">1</span><span class="bit highlight">1</span><span class="bit highlight">1</span>
+          </div>
+        </div>
+        <div class="calc-row">
+          <span class="calc-op">&amp;</span>
+          <div class="calc-line"></div>
+        </div>
+        <div class="calc-row">
+          <span class="calc-label neon-green">index</span>
+          <div class="bit-display">
+            <span class="bit off">0</span><span class="bit off">0</span><span class="bit off">0</span><span class="bit off">0</span>
+            <span class="bit on">0</span><span class="bit on">1</span><span class="bit on">1</span><span class="bit on">0</span>
+          </div>
+          <span style="margin-left:0.8rem;font-family:var(--font-code);font-size:0.85rem;" class="neon-green">= 6</span>
+        </div>
+      </div>
+    </div>
+
+    <p class="narration">
+      With capacity <strong class="neon-cyan">16</strong>, <code>(16 − 1) = 0b00001111</code>. The AND operation
+      keeps only the last 4 bits, guaranteeing an index in <code>[0, 15]</code>.
+      That's why power-of-two capacities are essential — they make the bitmask perfect.
+    </p>
+  </section>
+
+  <!-- ================================================================
+       SECTION 5 — PUT OPERATION
+       ================================================================ -->
+  <section class="section" id="section-put">
+    <span class="section-tag">Write Path</span>
+    <h1 class="section-title">The <span class="neon-amber">put()</span> Operation</h1>
+    <p class="section-subtitle">
+      Inserting a key-value pair is a carefully orchestrated sequence.
+    </p>
+
+    <div class="visual-area" style="flex-direction:column;align-items:center;">
+      <div class="put-steps">
+        <div class="put-step">
+          <span class="step-num">1</span>
+          <span class="step-text">Compute the hash: <code>hash(key)</code></span>
+        </div>
+        <div class="put-step">
+          <span class="step-num">2</span>
+          <span class="step-text">Find the bucket index: <code>(n-1) &amp; hash</code></span>
+        </div>
+        <div class="put-step">
+          <span class="step-num">3</span>
+          <span class="step-text">If the bucket is empty → create a new <code>Node</code> and place it there</span>
+        </div>
+        <div class="put-step">
+          <span class="step-num">4</span>
+          <span class="step-text">If a node with the same key exists → <strong class="neon-amber">replace</strong> the value</span>
+        </div>
+        <div class="put-step">
+          <span class="step-num">5</span>
+          <span class="step-text">Otherwise → append to the chain (linked list or tree)</span>
+        </div>
+      </div>
+
+      <!-- Node structure -->
+      <div class="node-struct">
+        <div class="node-field f-hash">hash</div>
+        <div class="node-field f-key">key</div>
+        <div class="node-field f-value">value</div>
+        <div class="node-field f-next">next →</div>
+      </div>
+    </div>
+
+    <div class="code-block reveal reveal-d9" style="max-width:540px;margin-top:1.5rem;">
+      <div class="code-line"><span class="cm">// Simplified put logic</span></div>
+      <div class="code-line"><span class="tp">Node</span> p = table[(<span class="an">n</span>-<span class="nm">1</span>) &amp; <span class="fn">hash</span>];</div>
+      <div class="code-line"><span class="kw">if</span> (p == <span class="kw">null</span>)</div>
+      <div class="code-line">    table[i] = <span class="kw">new</span> <span class="tp">Node</span>(hash, key, val, <span class="kw">null</span>);</div>
+      <div class="code-line"><span class="kw">else</span> <span class="cm">// walk chain or tree insert</span></div>
+    </div>
+  </section>
+
+  <!-- ================================================================
+       SECTION 6 — GET OPERATION
+       ================================================================ -->
+  <section class="section" id="section-get">
+    <span class="section-tag">Read Path</span>
+    <h1 class="section-title">The <span class="neon-green">get()</span> Operation</h1>
+    <p class="section-subtitle">
+      Retrieval mirrors insertion: hash → index → scan bucket entries using
+      <code class="neon-green">equals()</code>.
+    </p>
+
+    <div class="visual-area" style="flex-direction:column;align-items:center;">
+      <div class="get-flow">
+        <div class="equals-check">
+          <span class="check-icon fail">✗</span>
+          <span class="step-text"><code>hash == hash₁</code>? Yes → <code>key.equals(k₁)</code>? <span class="neon-red">No</span> → next</span>
+        </div>
+        <div class="scan-beam"></div>
+        <div class="equals-check">
+          <span class="check-icon fail">✗</span>
+          <span class="step-text"><code>hash == hash₂</code>? Yes → <code>key.equals(k₂)</code>? <span class="neon-red">No</span> → next</span>
+        </div>
+        <div class="scan-beam"></div>
+        <div class="equals-check" style="border-color:rgba(0,255,136,0.3);">
+          <span class="check-icon pass">✓</span>
+          <span class="step-text"><code>hash == hash₃</code>? Yes → <code>key.equals(k₃)</code>? <span class="neon-green">Yes!</span> → return value</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="code-block reveal reveal-d7" style="max-width:560px;margin-top:1.5rem;">
+      <div class="code-line"><span class="cm">// First check: fast hash comparison</span></div>
+      <div class="code-line"><span class="kw">if</span> (e.<span class="an">hash</span> == hash &amp;&amp;</div>
+      <div class="code-line">    (e.<span class="an">key</span> == key || key.<span class="fn">equals</span>(e.<span class="an">key</span>)))</div>
+      <div class="code-line">    <span class="kw">return</span> e.<span class="an">value</span>;</div>
+    </div>
+
+    <p class="narration">
+      Hash comparison acts as a cheap filter — most non-matching entries are eliminated
+      before the more expensive <code>equals()</code> call.
+    </p>
+  </section>
+
+  <!-- ================================================================
+       SECTION 7 — COLLISIONS & LINKED LISTS
+       ================================================================ -->
+  <section class="section" id="section-collisions">
+    <span class="section-tag">When Keys Collide</span>
+    <h1 class="section-title"><span class="neon-red">Collisions</span> &amp; Linked Lists</h1>
+    <p class="section-subtitle">
+      When two keys hash to the same bucket, entries are chained into a
+      <strong class="neon-cyan">singly-linked list</strong>. Each new entry is appended at the tail (Java 8+).
+    </p>
+
+    <div class="visual-area" style="flex-direction:column;align-items:center;">
+      <div style="font-family:var(--font-code);font-size:0.7rem;color:var(--text-secondary);margin-bottom:0.5rem;" class="reveal reveal-d2">Bucket [5]</div>
+      <div class="linked-list-visual">
+        <div class="ll-node">
+          <div class="ll-box">K₁:V₁</div>
+          <span class="ll-arrow">→</span>
+        </div>
+        <div class="ll-node">
+          <div class="ll-box">K₂:V₂</div>
+          <span class="ll-arrow">→</span>
+        </div>
+        <div class="ll-node">
+          <div class="ll-box">K₃:V₃</div>
+          <span class="ll-arrow">→</span>
+        </div>
+        <div class="ll-node">
+          <div class="ll-box">K₄:V₄</div>
+          <span class="ll-arrow">→</span>
+        </div>
+        <div class="ll-node">
+          <div class="ll-null">null</div>
+        </div>
+      </div>
+    </div>
+
+    <p class="narration">
+      In the worst case, every key collides into a single bucket, and lookups degrade
+      to <strong class="neon-red">O(n)</strong>. Java 8 introduced a solution to this…
+    </p>
+  </section>
+
+  <!-- ================================================================
+       SECTION 8 — TREEIFICATION
+       ================================================================ -->
+  <section class="section" id="section-tree">
+    <span class="section-tag">Java 8 Innovation</span>
+    <h1 class="section-title">Treeification → <span class="neon-purple">Red-Black Trees</span></h1>
+    <p class="section-subtitle">
+      When a bucket's chain reaches <strong class="neon-purple">8 nodes</strong>
+      (and the table has ≥ 64 slots), the linked list morphs into a balanced Red-Black Tree.
+    </p>
+
+    <div class="visual-area" style="flex-direction:column;align-items:center;">
+      <div class="tree-container">
+        <!-- Phase 1: Linked list -->
+        <div class="morph-list" id="morph-list">
+          <span class="ll-box" style="font-size:0.65rem;padding:0.35rem 0.5rem;">N1</span>
+          <span class="ll-arrow" style="font-size:0.9rem;">→</span>
+          <span class="ll-box" style="font-size:0.65rem;padding:0.35rem 0.5rem;">N2</span>
+          <span class="ll-arrow" style="font-size:0.9rem;">→</span>
+          <span class="ll-box" style="font-size:0.65rem;padding:0.35rem 0.5rem;">N3</span>
+          <span class="ll-arrow" style="font-size:0.9rem;">→</span>
+          <span class="ll-box" style="font-size:0.65rem;padding:0.35rem 0.5rem;">N4</span>
+          <span class="ll-arrow" style="font-size:0.9rem;">→</span>
+          <span class="ll-box" style="font-size:0.65rem;padding:0.35rem 0.5rem;">N5</span>
+          <span class="ll-arrow" style="font-size:0.9rem;">→</span>
+          <span class="ll-box" style="font-size:0.65rem;padding:0.35rem 0.5rem;">N6</span>
+          <span class="ll-arrow" style="font-size:0.9rem;">→</span>
+          <span class="ll-box" style="font-size:0.65rem;padding:0.35rem 0.5rem;">N7</span>
+          <span class="ll-arrow" style="font-size:0.9rem;">→</span>
+          <span class="ll-box" style="font-size:0.65rem;padding:0.35rem 0.5rem;">N8</span>
+        </div>
+
+        <!-- Phase 2: Tree (hidden initially) -->
+        <div class="tree-visual" id="tree-visual">
+          <div class="tree-level">
+            <div class="tree-node black-node">N4</div>
+          </div>
+          <div class="tree-level">
+            <div class="tree-node red-node">N2</div>
+            <div class="tree-node red-node">N6</div>
+          </div>
+          <div class="tree-level">
+            <div class="tree-node black-node">N1</div>
+            <div class="tree-node black-node">N3</div>
+            <div class="tree-node black-node">N5</div>
+            <div class="tree-node black-node">N7</div>
+          </div>
+          <div class="tree-level">
+            <div class="tree-node red-node" style="margin-left:auto;margin-right:2rem;">N8</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="threshold-labels">
+        <div class="threshold-badge treeify">TREEIFY_THRESHOLD = 8</div>
+        <div class="threshold-badge untreeify">UNTREEIFY_THRESHOLD = 6</div>
+        <div class="threshold-badge complexity">O(n) → O(log n)</div>
+      </div>
+    </div>
+
+    <p class="narration">
+      Red-Black Trees guarantee <strong class="neon-green">O(log n)</strong> worst-case for lookups
+      within a single bucket, defending against hash collision attacks.
+    </p>
+  </section>
+
+  <!-- ================================================================
+       SECTION 9 — LOAD FACTOR & RESIZING
+       ================================================================ -->
+  <section class="section" id="section-resize">
+    <span class="section-tag">Dynamic Growth</span>
+    <h1 class="section-title">Load Factor <span class="neon-amber">0.75</span> &amp; Resizing</h1>
+    <p class="section-subtitle">
+      When <code class="neon-amber">size &gt; capacity × loadFactor</code>, the table doubles.
+      All entries are <strong class="neon-cyan">rehashed</strong> into the new, larger array.
+    </p>
+
+    <div class="visual-area" style="flex-direction:column;align-items:center;">
+      <div class="load-bar-container">
+        <div class="load-bar-label">
+          <span>0 entries</span>
+          <span class="neon-amber">threshold = 12</span>
+          <span>16 slots</span>
+        </div>
+        <div class="load-bar-track">
+          <div class="load-bar-fill safe">
+            <span class="threshold-marker">← 0.75</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="resize-visual">
+        <div class="resize-array" title="16 buckets">
+          <div class="mini-bucket filled"></div><div class="mini-bucket"></div>
+          <div class="mini-bucket filled"></div><div class="mini-bucket"></div>
+          <div class="mini-bucket"></div><div class="mini-bucket filled"></div>
+          <div class="mini-bucket"></div><div class="mini-bucket filled"></div>
+          <div class="mini-bucket filled"></div><div class="mini-bucket"></div>
+          <div class="mini-bucket filled"></div><div class="mini-bucket"></div>
+          <div class="mini-bucket filled"></div><div class="mini-bucket"></div>
+          <div class="mini-bucket filled"></div><div class="mini-bucket filled"></div>
+        </div>
+
+        <span class="resize-arrow-big">⟹</span>
+
+        <div class="resize-array" title="32 buckets" style="opacity:0.8;">
+          <div class="mini-bucket filled"></div><div class="mini-bucket"></div>
+          <div class="mini-bucket"></div><div class="mini-bucket filled"></div>
+          <div class="mini-bucket"></div><div class="mini-bucket"></div>
+          <div class="mini-bucket filled"></div><div class="mini-bucket"></div>
+          <div class="mini-bucket"></div><div class="mini-bucket filled"></div>
+          <div class="mini-bucket filled"></div><div class="mini-bucket"></div>
+          <div class="mini-bucket"></div><div class="mini-bucket"></div>
+          <div class="mini-bucket filled"></div><div class="mini-bucket"></div>
+          <div class="mini-bucket"></div><div class="mini-bucket filled"></div>
+          <div class="mini-bucket"></div><div class="mini-bucket"></div>
+          <div class="mini-bucket filled"></div><div class="mini-bucket"></div>
+          <div class="mini-bucket filled"></div><div class="mini-bucket"></div>
+          <div class="mini-bucket"></div><div class="mini-bucket"></div>
+          <div class="mini-bucket filled"></div><div class="mini-bucket"></div>
+          <div class="mini-bucket"></div><div class="mini-bucket filled"></div>
+          <div class="mini-bucket"></div><div class="mini-bucket"></div>
+        </div>
+      </div>
+    </div>
+
+    <p class="narration">
+      During rehashing, each entry either stays at its <strong>old index</strong>
+      or moves to <strong class="neon-cyan">old index + old capacity</strong>. This elegant trick avoids
+      recomputing every hash — it just checks one extra bit.
+    </p>
+  </section>
+
+  <!-- ================================================================
+       SECTION 10 — EDGE CASES & PITFALLS
+       ================================================================ -->
+  <section class="section" id="section-edge">
+    <span class="section-tag">Danger Zone</span>
+    <h1 class="section-title"><span class="neon-red">Edge Cases</span> &amp; Pitfalls</h1>
+    <p class="section-subtitle">
+      Understanding these traps separates HashMap novices from experts.
+    </p>
+
+    <div class="visual-area">
+      <div class="edge-cards">
+        <div class="edge-card">
+          <div class="edge-card-icon">⚡</div>
+          <div class="edge-card-title neon-amber">Null Key Handling</div>
+          <div class="edge-card-desc">
+            HashMap allows <strong>one null key</strong>. It always maps to bucket <code class="neon-cyan">[0]</code>
+            because <code>hash(null) = 0</code>. No NPE is thrown — it's a special path in
+            <code>putVal()</code>.
+          </div>
+          <div class="code-block" style="margin-top:0.8rem;padding:0.8rem;">
+            <div class="code-line"><span class="cm">// null key → hash = 0 → index 0</span></div>
+            <div class="code-line">map.<span class="fn">put</span>(<span class="kw">null</span>, <span class="st">"value"</span>); <span class="cm">// ✓ works</span></div>
+          </div>
+        </div>
+
+        <div class="edge-card danger-flash">
+          <div class="edge-card-icon">🔥</div>
+          <div class="edge-card-title neon-red">Mutable Key Pitfall</div>
+          <div class="edge-card-desc">
+            If you modify a key <strong>after insertion</strong>, its hashCode changes,
+            but it stays in the <em>old</em> bucket. The entry becomes <strong class="neon-red">unreachable</strong> — a silent memory leak.
+          </div>
+          <div class="code-block" style="margin-top:0.8rem;padding:0.8rem;">
+            <div class="code-line"><span class="tp">List</span> key = <span class="kw">new</span> <span class="tp">ArrayList</span>&lt;&gt;();</div>
+            <div class="code-line">map.<span class="fn">put</span>(key, <span class="st">"v"</span>);</div>
+            <div class="code-line">key.<span class="fn">add</span>(<span class="st">"oops"</span>); <span class="cm">// hashCode changed!</span></div>
+            <div class="code-line">map.<span class="fn">get</span>(key); <span class="cm">// → null ⚠️</span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================================================================
+       SECTION 11 — BEST PRACTICES
+       ================================================================ -->
+  <section class="section" id="section-practices">
+    <span class="section-tag">Pro Tips</span>
+    <h1 class="section-title">Performance <span class="neon-green">Best Practices</span></h1>
+    <p class="section-subtitle">
+      Follow these guidelines to keep your HashMap blazing fast.
+    </p>
+
+    <div class="visual-area" style="flex-direction:column;align-items:center;">
+      <div class="practices-grid">
+        <div class="practice-item">
+          <span class="practice-icon">🎯</span>
+          <div class="practice-text">
+            <strong>Set initial capacity</strong> to <code>expectedSize / 0.75 + 1</code> to avoid costly resizing during population.
+          </div>
+        </div>
+        <div class="practice-item">
+          <span class="practice-icon">🔑</span>
+          <div class="practice-text">
+            <strong>Use immutable keys</strong> — <code>String</code>, <code>Integer</code>, enums.
+            Their hashCode is stable and often cached.
+          </div>
+        </div>
+        <div class="practice-item">
+          <span class="practice-icon">⚖️</span>
+          <div class="practice-text">
+            <strong>Override both</strong> <code>hashCode()</code> and <code>equals()</code>. Violating the contract breaks HashMap completely.
+          </div>
+        </div>
+        <div class="practice-item">
+          <span class="practice-icon">📊</span>
+          <div class="practice-text">
+            <strong>Distribute uniformly</strong> — a good hashCode() scatters entries across all buckets, minimizing collisions.
+          </div>
+        </div>
+        <div class="practice-item">
+          <span class="practice-icon">🧊</span>
+          <div class="practice-text">
+            <strong>Consider alternatives</strong> — <code>EnumMap</code> for enum keys, <code>IdentityHashMap</code> for reference equality, <code>ConcurrentHashMap</code> for thread safety.
+          </div>
+        </div>
+        <div class="practice-item">
+          <span class="practice-icon">🛡️</span>
+          <div class="practice-text">
+            <strong>Wrap with unmodifiable</strong> — Use <code>Collections.unmodifiableMap()</code> or <code>Map.of()</code> for read-only maps.
+          </div>
+        </div>
+      </div>
+
+      <!-- Distribution heatmap -->
+      <div style="text-align:center;margin-top:1.5rem;" class="reveal reveal-d6">
+        <div style="font-size:0.7rem;color:var(--text-secondary);margin-bottom:0.5rem;font-family:var(--font-code);">
+          Good distribution (green) vs. poor distribution (red)
+        </div>
+        <div class="heatmap" id="heatmap"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================================================================
+       SECTION 12 — COMPLEXITY RECAP
+       ================================================================ -->
+  <section class="section" id="section-recap">
+    <span class="section-tag">The Complete Picture</span>
+    <h1 class="section-title"><span class="neon-cyan">Complexity</span> Analysis</h1>
+    <p class="section-subtitle">
+      Here's the full performance profile of Java's HashMap.
+    </p>
+
+    <div class="visual-area" style="flex-direction:column;align-items:center;">
+      <table class="complexity-table glass">
+        <thead>
+          <tr>
+            <th>Operation</th>
+            <th>Average</th>
+            <th>Worst (List)</th>
+            <th>Worst (Tree)</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>put()</td>
+            <td class="big-o fast">O(1)</td>
+            <td class="big-o slow">O(n)</td>
+            <td class="big-o medium">O(log n)</td>
+          </tr>
+          <tr>
+            <td>get()</td>
+            <td class="big-o fast">O(1)</td>
+            <td class="big-o slow">O(n)</td>
+            <td class="big-o medium">O(log n)</td>
+          </tr>
+          <tr>
+            <td>remove()</td>
+            <td class="big-o fast">O(1)</td>
+            <td class="big-o slow">O(n)</td>
+            <td class="big-o medium">O(log n)</td>
+          </tr>
+          <tr>
+            <td>containsKey()</td>
+            <td class="big-o fast">O(1)</td>
+            <td class="big-o slow">O(n)</td>
+            <td class="big-o medium">O(log n)</td>
+          </tr>
+          <tr>
+            <td>resize()</td>
+            <td class="big-o medium" colspan="3">O(n) — amortized over inserts</td>
+          </tr>
+        </tbody>
+      </table>
+
+      <div class="final-message">
+        <span class="final-gradient">
+          Hash → Index → Bucket → Node → Value. That's the magic.
+        </span>
+      </div>
+    </div>
+
+    <p class="narration" style="margin-top:2rem;">
+      From the O(1) hook to Red-Black Trees, you now understand the intricate machinery
+      behind one of the most-used data structures in Java. Go forth and hash wisely. ✨
+    </p>
+  </section>
+
+  <script src="app.js"></script>
+</body>
+</html>
