@@ -1,1 +1,1 @@
-Linke : https://hash-map-visualization.vercel.app/
+Link : https://hash-map-visualization.vercel.app/
